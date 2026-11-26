@@ -1,0 +1,210 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Диспетчер ТЗ</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f3f9;color:#17243c;font:15px 'Segoe UI',sans-serif}header{background:#131e34;color:#fff;padding:35px max(24px,calc((100vw - 1250px)/2));white-space:nowrap}header span{color:#8fc6ff;font-size:13px;letter-spacing:.08em}h1{margin:8px 0;font-size:38px}header p{color:#bfcae0;margin:0;white-space:normal}main{max-width:1250px;margin:auto;padding:20px 24px 48px}nav,.row,.form,.cards{display:flex;gap:10px;flex-wrap:wrap;align-items:center}nav{margin-bottom:14px}button,select,input{font:inherit}button{border:1px solid #cbd5e6;border-radius:9px;background:#fff;color:#24354f;padding:9px 13px;cursor:pointer}button.on,button.primary{background:#2055ca;color:white;border-color:#2055ca}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #639aff;outline-offset:2px}section,.panel,.card{background:#fff;border:1px solid #dbe3ef;border-radius:14px;padding:17px;margin-bottom:14px}h2,h3{margin:0 0 10px}h2{font-size:20px}h3{font-size:16px}p{line-height:1.5}.muted,small{color:#52637d}.form label{display:grid;gap:5px;color:#425473;font-size:13px}input[type=number],select{border:1px solid #bfcce0;border-radius:7px;background:white;padding:8px;color:#17243c}input[type=number]{width:96px}.form button{align-self:end}.cards{align-items:stretch}.card{flex:1;min-width:165px;margin:0 0 14px}.card strong{display:block;font-size:24px;margin:6px 0;color:#2055ca}.split{display:grid;grid-template-columns:1.15fr 1fr;gap:14px}.table{overflow:auto;max-height:440px}table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}td,th{padding:9px;border-bottom:1px solid #e6ebf4;text-align:left}th{position:sticky;top:0;background:#edf2fb}.row input[type=range]{flex:1;min-width:130px;accent-color:#2055ca}canvas{display:block;width:100%;height:230px}.badge{background:#e8f0ff;color:#2055ca;border-radius:20px;padding:4px 9px}.dev{margin:12px 0;padding:10px;background:#f4f7fd;border-radius:8px}.track{height:5px;background:#dce5f4;margin-top:8px;border-radius:5px}.track i{display:block;height:100%;border-radius:5px;background:#4777e6}.legend{color:#52637d;margin:4px 0 0;font-size:13px}details{margin:10px 0}summary{cursor:pointer;font-weight:600}[hidden]{display:none!important}@media(max-width:780px){.split{grid-template-columns:1fr}h1{font-size:30px}}
+</style><header><span>ИМИТАЦИОННЫЙ СТЕНД</span><h1>Диспетчер ТЗ</h1><p>Распределение задач аналитиков и загрузка команды в рабочих днях</p></header>
+<main><nav aria-label="Режим"><button class="on" data-page="des">Распределение</button><button data-page="fluid">Мощность команды</button><button data-page="notes">Разбор модели</button></nav>
+<div id="des">
+<section><h2>Условия эксперимента</h2><form class="form" id="params">
+<label>Разработчики<input name="devs" type="number" min="2" max="12" value="5" required></label>
+<label>Поток ТЗ в день<input name="rate" type="number" min="0" max="25" step=".1" value="4" required></label>
+<label>Рабочих дней<input name="days" type="number" min="1" max="120" value="20" required></label>
+<label>Лимит ТЗ на человека<input name="cap" type="number" min="1" max="8" value="2" required></label>
+<label>Перекос назначений, %<input name="bias" type="number" min="0" max="100" value="70" required></label>
+<label>Начальное число генератора<input name="seed" type="number" min="1" max="2147483647" value="42" required></label>
+<button class="primary">Пересчитать</button></form><p class="muted">Один и тот же поток для двух правил. В базовом сценарии с заданной вероятностью ТЗ ждёт первого разработчика, остальные назначения случайны. При балансировке выбирается исполнитель с наименьшим остатком работы.</p></section>
+<div class="cards" id="kpis"></div>
+<div class="split"><section><h2>Общая очередь без исполнителя</h2><canvas id="queues" aria-label="График очереди" role="img"></canvas><p class="legend">Синий · балансировка &nbsp; / &nbsp; Терракотовый · базовый сценарий</p></section>
+<section><h2>Рабочая доска <span class="badge" id="day"></span></h2><div class="row"><select aria-label="Сценарий доски" id="policy"><option value="balanced">Балансировка</option><option value="base">Базовый сценарий</option></select><button id="play">▶ Воспроизвести</button><input aria-label="Рабочий день" id="time" type="range" min="0" step=".25" value="0"></div><div id="team"></div></section></div>
+<section><div class="row"><h2>Журнал ТЗ на выбранный момент</h2><select id="filter" aria-label="Фильтр статуса"><option value="">Все статусы</option><option>Без исполнителя</option><option>У исполнителя</option><option>В работе</option><option>Готово</option></select></div><div class="table"><table><thead><tr><th>ТЗ</th><th>Аналитик</th><th>Исполнитель</th><th>Статус</th><th>SP</th><th>Создано</th><th>Назначено</th><th>Начато</th><th>Готово</th><th>Дедлайн</th></tr></thead><tbody id="log"></tbody></table></div></section></div>
+<div id="fluid" hidden><section><h2>Накопление незавершённых ТЗ</h2><form class="form" id="flow"><label>Размер команды<input name="c" type="number" min="1" max="30" value="5" required></label><label>Завершений на человека в день<input name="mu" type="number" min=".1" max="4" step=".1" value=".5" required></label><label>Поток в пике, ТЗ/день<input name="peak" type="number" min="0" max="30" step=".1" value="4" required></label><button class="primary">Пересчитать</button></form><p class="muted">Модель из task 4. Старт с 2 ТЗ, обычный поток 2 ТЗ в день. Пик с 5-го по 10-й день. Горизонт 20 дней, шаг Эйлера 0,25 дня.</p></section><div class="cards" id="fluidStats"></div><section><canvas id="fluidChart" aria-label="График накопления" role="img"></canvas><p class="legend">Синий · незавершённые ТЗ &nbsp; / &nbsp; Терракотовый · граница насыщения</p></section></div>
+<div id="notes" hidden><section><h2>Что выдерживает проверку</h2>
+<p><b>Эффект зависит от базового сценария.</b> Перекос здесь задан параметром. При 70% первый разработчик получает преимущественное назначение даже при заполнении лимита. Такой сценарий моделирует привязку к исполнителю, которая способна сильно завысить выигрыш дашборда. Сравните значения при 0% и при разном входном потоке.</p>
+<p><b>Равенство по числу задач и по трудоёмкости даёт разные решения.</b> Здесь назначение учитывает остаток трудоёмкости в рабочих днях, а дисбаланс измеряется по числу назначенных незавершённых ТЗ, включая личную очередь. R = L / лимит. В работе у каждого разработчика одновременно одно ТЗ.</p>
+<p><b>Дедлайн отсчитывается от создания.</b> Формула T ≤ D из паспорта исключает ожидание назначения. Здесь срок считается по W + T ≤ D, где T измеряется от назначения до завершения и включает ожидание в личной очереди.</p>
+<p><b>Срез и оценка отвечают на разные вопросы.</b> Доска и график обрезаны выбранным горизонтом. Для ожидания и дедлайнов вся когорта догоняется после остановки входного потока. Дисбаланс усредняется по срезам на конец рабочего дня, число завершений считается строго до конца горизонта включительно.</p>
+<p><b>«Без потери качества» проверить пока нельзя.</b> Исходные данные синтетические. Исполнители взаимозаменяемы, календарь задан в рабочих днях. Для проверки на истории нужны раздельные периоды калибровки и тестирования. Сравните распределения ожидания, долю в срок и динамику σL, а качество измеряйте по дефектам и возвратам. Для показателей около нуля используйте абсолютную ошибку, поскольку MAPE при нулевом факте не определена.</p>
+<p><b>Потоковая модель измеряет мощность команды.</b> Уравнение x′ = λ − μ·min(x, c) предполагает мгновенное заполнение свободных мест. Из такой агрегации индивидуальные ожидания и эффект правила назначения не выводятся.</p></section></div>
+</main><script>
+'use strict';
+const names=['Анна','Илья','Мария'];
+function arrivals(config){
+  let seed=config.seed;
+  function random(){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    return (seed+1)/4294967297;
+  }
+  const preference=(bias,choice)=>bias*100<config.bias?0:Math.floor(choice*config.devs);
+  const jobs=[];
+  if(!config.rate)return jobs;
+  let created=0;
+  while(true){
+    created-=Math.log(random())/config.rate;
+    if(created>=config.days)break;
+    const sp=[1,2,3,5,8][Math.floor(random()*5)];
+    jobs.push({id:jobs.length+1,created,sp,analyst:names[Math.floor(random()*names.length)],
+      duration:sp*(.22+.16*random()),due:created+sp*.36+random()*2+1,
+      preferred:preference(random(),random())});
+  }
+  return jobs;
+}
+function run(input,config,balanced){
+  const jobs=input.map(job=>({...job}));
+  const teams=Array.from({length:config.devs},()=>[]);
+  const pending=[];
+  let next=0, now=0;
+  while(next<jobs.length||pending.length){
+    const completion=Math.min(...teams.map(team=>team[0]?.done??Infinity));
+    now=Math.min(jobs[next]?.created??Infinity,completion);
+    for(const team of teams)if(team[0]?.done<=now)team.shift();
+    while(jobs[next]?.created<=now)pending.push(jobs[next++]);
+    for(let index=0;index<pending.length;){
+      const job=pending[index];
+      const remaining=team=>Math.max(0,(team.at(-1)?.done??now)-now);
+      let developer=job.preferred;
+      if(balanced){
+        developer=-1;
+        teams.forEach((team,i)=>{
+          if(team.length<config.cap&&(developer<0||remaining(team)<remaining(teams[developer])))developer=i;
+        });
+      }
+      if(developer<0||teams[developer].length>=config.cap){index++;continue;}
+      const team=teams[developer];
+      job.developer=developer;
+      job.assigned=now;
+      job.started=Math.max(now,team.at(-1)?.done??now);
+      job.done=job.started+job.duration;
+      team.push(job);
+      pending.splice(index,1);
+    }
+  }
+  return jobs;
+}
+const average=values=>values.length?values.reduce((sum,value)=>sum+value,0)/values.length:NaN;
+function stats(jobs,config){
+  const waits=jobs.map(j=>j.assigned-j.created).sort((a,b)=>a-b);
+  const deviations=[];
+  for(let day=1;day<=config.days;day++){
+    const loads=Array(config.devs).fill(0);
+    for(const j of jobs)if(j.assigned<=day&&day<j.done)loads[j.developer]++;
+    const mean=average(loads);
+    deviations.push(Math.sqrt(average(loads.map(n=>(n-mean)**2))));
+  }
+  return [average(waits),waits[Math.ceil(.9*waits.length)-1],100*average(waits.map(w=>+(w<=1))),
+    average(deviations),100*average(jobs.map(j=>+(j.done<=j.due))),jobs.filter(j=>j.done<=config.days).length];
+}
+function fluid(c,mu,peak){
+  const values=[2];
+  for(let step=0;step<80;step++){
+    const x=values.at(-1);
+    values.push(x+.25*((step>=20&&step<40?peak:2)-mu*Math.min(x,c)));
+  }
+  return values;
+}
+</script><script>
+const el=id=>document.getElementById(id);
+const num=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('ru-RU',{maximumFractionDigits:d}):'—';
+const values=form=>Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,Number(v)]));
+let config,scenarios,timer;
+function draw(id,series,end){
+  const canvas=el(id), width=canvas.clientWidth, height=230;
+  if(!width)return;
+  const scale=devicePixelRatio||1;
+  canvas.width=width*scale;canvas.height=height*scale;
+  const ctx=canvas.getContext('2d');ctx.scale(scale,scale);
+  const left=39,top=13,right=width-15,bottom=198;
+  const max=Math.max(1,...series.flat());
+  const y=n=>bottom-(bottom-top)*n/max;
+  ctx.font='12px Segoe UI';ctx.fillStyle='#52637d';
+  for(let i=0;i<=4;i++){
+    const n=i*max/4;
+    ctx.strokeStyle='#e0e7f3';ctx.beginPath();ctx.moveTo(left,y(n));ctx.lineTo(right,y(n));ctx.stroke();
+    ctx.fillText(num(n,1),0,y(n)+4);
+    ctx.fillText(num(i*end/4,1),left+i*(right-left)/4-4,218);
+  }
+  series.forEach((points,i)=>{
+    ctx.strokeStyle=['#2055ca','#b95135'][i];ctx.lineWidth=2.4;ctx.beginPath();
+    points.forEach((n,j)=>{
+      const x=left+j*(right-left)/(points.length-1);
+      if(j===0)ctx.moveTo(x,y(n));else ctx.lineTo(x,y(n));
+    });ctx.stroke();
+  });
+}
+function showQueues(){
+  const samples=Array.from({length:config.days*4+1},(_,i)=>i/4);
+  draw('queues',[scenarios.balanced,scenarios.base].map(jobs=>samples.map(t=>jobs.filter(j=>j.created<=t&&j.assigned>t).length)),config.days);
+}
+function card(name,main,sub){
+  return '<div class="card"><small>'+name+'</small><strong>'+main+'</strong><small>'+sub+'</small></div>';
+}
+function board(){
+  const t=Number(el('time').value), jobs=scenarios[el('policy').value], status=el('filter').value;
+  el('day').textContent='День '+num(t);
+  const arrived=jobs.filter(j=>j.created<=t);
+  const active=arrived.filter(j=>j.assigned<=t&&j.done>t);
+  el('team').innerHTML='<p class="muted">Без исполнителя: '+arrived.filter(j=>j.assigned>t).length+'</p>'+
+    Array.from({length:config.devs},(_,i)=>{
+      const own=active.filter(j=>j.developer===i);
+      return '<div class="dev"><b>Разработчик '+(i+1)+'</b> · '+own.length+'/'+config.cap+
+      ' · R = '+num(own.length/config.cap)+'<div class="track"><i style="width:'+100*own.length/config.cap+'%"></i></div><small>'+
+      (own.map(j=>'ТЗ-'+j.id+' · '+j.analyst+(j.started>t?' (очередь)':' (в работе)')).join(' / ')||'Свободен')+'</small></div>';
+    }).join('');
+  el('log').innerHTML=arrived.slice().reverse().map(j=>{
+    const state=j.assigned>t?'Без исполнителя':j.started>t?'У исполнителя':j.done>t?'В работе':'Готово';
+    if(status&&status!==state)return '';
+    return '<tr>'+['ТЗ-'+j.id,j.analyst,j.assigned<=t?'Разработчик '+(j.developer+1):'—',state,j.sp,num(j.created),
+      ...[j.assigned,j.started,j.done].map(n=>n<=t?num(n):'—'),num(j.due)].map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+  }).join('')||'<tr><td colspan="10">В этом срезе нет задач</td></tr>';
+}
+function stop(){
+  clearInterval(timer);timer=null;el('play').textContent='▶ Воспроизвести';
+}
+function recalc(){
+  stop();
+  config=values(el('params'));
+  const input=arrivals(config);
+  scenarios={base:run(input,config,false),balanced:run(input,config,true)};
+  const base=stats(scenarios.base,config), balanced=stats(scenarios.balanced,config);
+  const labels=['Среднее ожидание, дн.','P90 ожидания, дн.','Назначено за ≤1 день','Дисбаланс σL, ТЗ','Выполнено в срок','Завершено за горизонт'];
+  el('kpis').innerHTML=labels.map((name,i)=>{
+    const pct=i===2||i===4;
+    const unit=pct?'%':'';
+    const delta=balanced[i]-base[i];
+    const difference=Number.isFinite(delta)?' · Δ '+(delta>0?'+':'')+num(delta)+(pct?' п.п.':''):'';
+    return card(name,num(balanced[i])+(Number.isFinite(balanced[i])?unit:''),'База '+num(base[i])+(Number.isFinite(base[i])?unit:'')+difference);
+  }).join('');
+  el('time').max=config.days;el('time').value=Math.min(10,config.days);
+  showQueues();board();
+}
+function showFluid(){
+  const {c,mu,peak}=values(el('flow')), points=fluid(c,mu,peak);
+  el('fluidStats').innerHTML=card('Максимум незавершённых',num(Math.max(...points)),'ТЗ')+
+    card('Остаток в конце',num(points.at(-1)),'ТЗ на 20-й день')+
+    card('Максимальная условная очередь',num(Math.max(0,Math.max(...points)-c)),'ТЗ сверх мощности одновременной работы')+
+    card('Предельная мощность',num(c*mu),'ТЗ в рабочий день');
+  draw('fluidChart',[points,points.map(()=>c)],20);
+}
+el('params').onsubmit=e=>{e.preventDefault();recalc();};
+el('flow').onsubmit=e=>{e.preventDefault();showFluid();};
+el('policy').onchange=board;el('filter').onchange=board;el('time').oninput=board;
+el('play').onclick=()=>{
+  if(timer){stop();return;}
+  if(Number(el('time').value)>=config.days)el('time').value=0;
+  el('play').textContent='Ⅱ Пауза';board();
+  timer=setInterval(()=>{
+    el('time').value=Math.min(config.days,Number(el('time').value)+.25);board();
+    if(Number(el('time').value)>=config.days)stop();
+  },150);
+};
+document.querySelectorAll('nav button').forEach(button=>button.onclick=()=>{
+  stop();
+  document.querySelectorAll('nav button').forEach(item=>{
+    item.classList.toggle('on',item===button);
+    item.setAttribute('aria-pressed',String(item===button));
+    el(item.dataset.page).hidden=item!==button;
+  });
+  if(button.dataset.page==='fluid')showFluid();
+  if(button.dataset.page==='des')showQueues();
+});
+window.addEventListener('resize',()=>{if(!el('des').hidden)showQueues();if(!el('fluid').hidden)showFluid();});
+recalc();
+</script></html>
